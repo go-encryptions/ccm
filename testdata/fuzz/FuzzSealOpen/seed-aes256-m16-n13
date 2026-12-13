@@ -1,0 +1,7 @@
+go test fuzz v1
+uint8(2)
+uint8(6)
+uint8(6)
+[]byte("0123456789abcdef0123456789abcdef")
+[]byte("")
+uint8(255)

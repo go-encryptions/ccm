@@ -7,8 +7,9 @@ import (
 	"testing"
 )
 
-// rfc3610Packet is one of the 8 test packets enumerated in
-// RFC 3610 §8 (Test Vectors). Each packet documents:
+// rfc3610Packet is one of the first 8 of the 24 packet vectors of
+// RFC 3610 §8 (Test Vectors); all 24 are checked from the RFC text itself in
+// audit_test.go. Each packet documents:
 //   - K (16-byte key)
 //   - N (13-byte nonce)
 //   - hdr (associated data)

@@ -19,8 +19,11 @@
 //	plaintext   P  with len(P) ≤ 2^(8L) - 1
 //
 // Typical OpenZFS usage: N=12, M=16 (L=3, so the encoded-length
-// field is 3 bytes — sufficient for any ZFS block since a block
-// is at most 2^24 bytes).
+// field is 3 bytes and holds at most 2^24 - 1 bytes: a block of exactly
+// 16 MiB (2^24) does not fit and Seal panics on it).
+//
+// The package does not import unsafe: the overlap check compares
+// addresses through reflect.
 package ccm
 
 import (
@@ -28,7 +31,7 @@ import (
 	"crypto/subtle"
 	"encoding/binary"
 	"errors"
-	"unsafe"
+	"reflect"
 )
 
 const blockSize = 16
@@ -69,22 +72,22 @@ func (c *CCM) Overhead() int { return c.tagSize }
 // for the configured nonce size. L = 15 - N, max = 2^(8L) - 1.
 func (c *CCM) maxPlaintextLen() uint64 {
 	L := uint(15 - c.nonceSize)
-	if L >= 8 {
-		return ^uint64(0)
-	}
+	// For the smallest nonce (7 bytes) L = 8 and the shift is 64: Go defines a
+	// shift by the operand's width as 0, and 0-1 wraps to the maximum uint64.
 	return (uint64(1) << (8 * L)) - 1
 }
 
 // inexactOverlap reports whether x and y share memory but do not start at the
 // same address: the case cipher.AEAD forbids and crypto/cipher panics on. Exact
 // overlap (dst = plaintext[:0], the in-place form) is allowed. It mirrors
-// crypto/internal/fips140/alias.InexactOverlap, which is not importable.
+// crypto/internal/fips140/alias.InexactOverlap, which is not importable. The
+// addresses come from reflect.Value.Pointer, so the package needs no unsafe.
 func inexactOverlap(x, y []byte) bool {
 	if len(x) == 0 || len(y) == 0 || &x[0] == &y[0] {
 		return false
 	}
-	return uintptr(unsafe.Pointer(&x[0])) <= uintptr(unsafe.Pointer(&y[len(y)-1])) &&
-		uintptr(unsafe.Pointer(&y[0])) <= uintptr(unsafe.Pointer(&x[len(x)-1]))
+	addr := func(p *byte) uintptr { return reflect.ValueOf(p).Pointer() }
+	return addr(&x[0]) <= addr(&y[len(y)-1]) && addr(&y[0]) <= addr(&x[len(x)-1])
 }
 
 // Seal encrypts and authenticates plaintext, authenticates
@@ -154,8 +157,15 @@ func (c *CCM) Open(dst, nonce, ciphertext, additionalData []byte) ([]byte, error
 
 	// Recompute the tag locally and compare in constant time.
 	gotTag := c.computeMAC(nonce, pt, additionalData)
+	// The recovered tag, the recomputed tag and the keystream block are wiped
+	// on every path out, success or refusal.
+	defer func() {
+		wipe(wantTag)
+		wipe(gotTag[:])
+		wipe(s0[:])
+	}()
 	if subtle.ConstantTimeCompare(wantTag, gotTag[:c.tagSize]) != 1 {
-		// Wipe the scratch plaintext on failure.
+		// Wipe the scratch plaintext and both tags on failure.
 		for i := range pt {
 			pt[i] = 0
 		}
@@ -164,6 +174,9 @@ func (c *CCM) Open(dst, nonce, ciphertext, additionalData []byte) ([]byte, error
 
 	ret, out := sliceForAppend(dst, ctLen)
 	copy(out, pt)
+	// The scratch holds a second copy of the plaintext: wipe it on success
+	// too.
+	wipe(pt)
 	return ret, nil
 }
 
@@ -298,6 +311,9 @@ func encodeLengthBE(dst []byte, v uint64, L int) {
 		v >>= 8
 	}
 }
+
+// wipe zeroes b.
+func wipe(b []byte) { clear(b) }
 
 // sliceForAppend grows in (in place if capacity permits) by n
 // bytes and returns the combined slice plus a sub-slice pointing
