@@ -158,7 +158,11 @@ func (c *CCM) Open(dst, nonce, ciphertext, additionalData []byte) ([]byte, error
 	// Recompute the tag locally and compare in constant time.
 	gotTag := c.computeMAC(nonce, pt, additionalData)
 	if subtle.ConstantTimeCompare(wantTag, gotTag[:c.tagSize]) != 1 {
-		return nil, authFailed(pt, wantTag, gotTag[:])
+		// Wipe the scratch plaintext and both tags on failure.
+		wipe(pt)
+		wipe(wantTag)
+		wipe(gotTag[:])
+		return nil, errors.New("ccm: authentication failed")
 	}
 
 	ret, out := sliceForAppend(dst, ctLen)
@@ -170,15 +174,6 @@ func (c *CCM) Open(dst, nonce, ciphertext, additionalData []byte) ([]byte, error
 	wipe(gotTag[:])
 	wipe(s0[:])
 	return ret, nil
-}
-
-// authFailed wipes the scratch plaintext and both tags, then returns the error
-// Open reports when the tag does not verify.
-func authFailed(pt, wantTag, gotTag []byte) error {
-	wipe(pt)
-	wipe(wantTag)
-	wipe(gotTag)
-	return errors.New("ccm: authentication failed")
 }
 
 // computeMAC computes the CBC-MAC over [B_0 || AAD-blocks ||
