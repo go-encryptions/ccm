@@ -19,8 +19,11 @@
 //	plaintext   P  with len(P) ≤ 2^(8L) - 1
 //
 // Typical OpenZFS usage: N=12, M=16 (L=3, so the encoded-length
-// field is 3 bytes — sufficient for any ZFS block since a block
-// is at most 2^24 bytes).
+// field is 3 bytes — sufficient for any ZFS block, whose size is at
+// most 2^24 bytes less one: the field holds at most 2^24 - 1).
+//
+// The package does not import unsafe: the overlap check compares
+// addresses through reflect.
 package ccm
 
 import (
@@ -28,7 +31,7 @@ import (
 	"crypto/subtle"
 	"encoding/binary"
 	"errors"
-	"unsafe"
+	"reflect"
 )
 
 const blockSize = 16
@@ -78,13 +81,14 @@ func (c *CCM) maxPlaintextLen() uint64 {
 // inexactOverlap reports whether x and y share memory but do not start at the
 // same address: the case cipher.AEAD forbids and crypto/cipher panics on. Exact
 // overlap (dst = plaintext[:0], the in-place form) is allowed. It mirrors
-// crypto/internal/fips140/alias.InexactOverlap, which is not importable.
+// crypto/internal/fips140/alias.InexactOverlap, which is not importable. The
+// addresses come from reflect.Value.Pointer, so the package needs no unsafe.
 func inexactOverlap(x, y []byte) bool {
 	if len(x) == 0 || len(y) == 0 || &x[0] == &y[0] {
 		return false
 	}
-	return uintptr(unsafe.Pointer(&x[0])) <= uintptr(unsafe.Pointer(&y[len(y)-1])) &&
-		uintptr(unsafe.Pointer(&y[0])) <= uintptr(unsafe.Pointer(&x[len(x)-1]))
+	addr := func(p *byte) uintptr { return reflect.ValueOf(p).Pointer() }
+	return addr(&x[0]) <= addr(&y[len(y)-1]) && addr(&y[0]) <= addr(&x[len(x)-1])
 }
 
 // Seal encrypts and authenticates plaintext, authenticates
@@ -156,14 +160,20 @@ func (c *CCM) Open(dst, nonce, ciphertext, additionalData []byte) ([]byte, error
 	gotTag := c.computeMAC(nonce, pt, additionalData)
 	if subtle.ConstantTimeCompare(wantTag, gotTag[:c.tagSize]) != 1 {
 		// Wipe the scratch plaintext on failure.
-		for i := range pt {
-			pt[i] = 0
-		}
+		wipe(pt)
+		wipe(wantTag)
+		wipe(gotTag[:])
 		return nil, errors.New("ccm: authentication failed")
 	}
 
 	ret, out := sliceForAppend(dst, ctLen)
 	copy(out, pt)
+	// The scratch holds a second copy of the plaintext: wipe it on success
+	// too, together with the recovered tag and keystream block.
+	wipe(pt)
+	wipe(wantTag)
+	wipe(gotTag[:])
+	wipe(s0[:])
 	return ret, nil
 }
 
@@ -298,6 +308,9 @@ func encodeLengthBE(dst []byte, v uint64, L int) {
 		v >>= 8
 	}
 }
+
+// wipe zeroes b.
+func wipe(b []byte) { clear(b) }
 
 // sliceForAppend grows in (in place if capacity permits) by n
 // bytes and returns the combined slice plus a sub-slice pointing
