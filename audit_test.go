@@ -4,40 +4,56 @@ import (
 	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
+	"embed"
 	"go/parser"
 	"go/token"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 	"testing"
 )
 
+// srcFS carries the sources, the README and the RFC text inside the test
+// binary, so the tests also run where only the compiled binary does (the
+// emulated-architecture lanes of CI mount _tbin and nothing else).
+//
+//go:embed *.go README.md testdata/rfc3610.txt
+var srcFS embed.FS
+
 // The README states that the package does not use unsafe. It once imported it
 // for the overlap check, so the claim was false: this parses every non-test
 // file of the package and refuses the import.
 func TestPackageImportsNoUnsafe(t *testing.T) {
-	files, err := filepath.Glob("*.go")
+	files, err := srcFS.ReadDir(".")
 	if err != nil || len(files) == 0 {
-		t.Fatalf("glob: %v (%d files)", err, len(files))
+		t.Fatalf("readdir: %v (%d files)", err, len(files))
 	}
 	fset := token.NewFileSet()
-	for _, name := range files {
-		if strings.HasSuffix(name, "_test.go") {
+	checked := 0
+	for _, e := range files {
+		name := e.Name()
+		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
 			continue
 		}
-		f, err := parser.ParseFile(fset, name, nil, parser.ImportsOnly)
+		src, err := srcFS.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)
 		}
+		f, err := parser.ParseFile(fset, name, src, parser.ImportsOnly)
+		if err != nil {
+			t.Fatal(err)
+		}
+		checked++
 		for _, imp := range f.Imports {
 			if imp.Path.Value == `"unsafe"` {
 				t.Errorf("%s imports unsafe, but the README says it does not", name)
 			}
 		}
 	}
-	readme, err := os.ReadFile("README.md")
+	if checked == 0 {
+		t.Fatal("no non-test source file was checked")
+	}
+	readme, err := srcFS.ReadFile("README.md")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +97,7 @@ func hexFields(line string) ([]byte, bool) {
 // no vector is transcribed by hand.
 func parseRFC3610(t *testing.T) []rfcPacket {
 	t.Helper()
-	raw, err := os.ReadFile("testdata/rfc3610.txt")
+	raw, err := srcFS.ReadFile("testdata/rfc3610.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
