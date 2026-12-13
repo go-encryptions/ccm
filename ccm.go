@@ -157,16 +157,17 @@ func (c *CCM) Open(dst, nonce, ciphertext, additionalData []byte) ([]byte, error
 
 	// Recompute the tag locally and compare in constant time.
 	gotTag := c.computeMAC(nonce, pt, additionalData)
+	// The recovered tag, the recomputed tag and the keystream block are wiped
+	// on every path out, success or refusal.
+	defer func() {
+		wipe(wantTag)
+		wipe(gotTag[:])
+		wipe(s0[:])
+	}()
 	if subtle.ConstantTimeCompare(wantTag, gotTag[:c.tagSize]) != 1 {
 		// Wipe the scratch plaintext and both tags on failure.
 		for i := range pt {
 			pt[i] = 0
-		}
-		for i := range wantTag {
-			wantTag[i] = 0
-		}
-		for i := range gotTag {
-			gotTag[i] = 0
 		}
 		return nil, errors.New("ccm: authentication failed")
 	}
@@ -174,11 +175,8 @@ func (c *CCM) Open(dst, nonce, ciphertext, additionalData []byte) ([]byte, error
 	ret, out := sliceForAppend(dst, ctLen)
 	copy(out, pt)
 	// The scratch holds a second copy of the plaintext: wipe it on success
-	// too, together with the recovered tag and keystream block.
+	// too.
 	wipe(pt)
-	wipe(wantTag)
-	wipe(gotTag[:])
-	wipe(s0[:])
 	return ret, nil
 }
 
