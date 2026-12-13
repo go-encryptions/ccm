@@ -159,9 +159,15 @@ func (c *CCM) Open(dst, nonce, ciphertext, additionalData []byte) ([]byte, error
 	gotTag := c.computeMAC(nonce, pt, additionalData)
 	if subtle.ConstantTimeCompare(wantTag, gotTag[:c.tagSize]) != 1 {
 		// Wipe the scratch plaintext and both tags on failure.
-		wipe(pt)
-		wipe(wantTag)
-		wipe(gotTag[:])
+		for i := range pt {
+			pt[i] = 0
+		}
+		for i := range wantTag {
+			wantTag[i] = 0
+		}
+		for i := range gotTag {
+			gotTag[i] = 0
+		}
 		return nil, errors.New("ccm: authentication failed")
 	}
 
