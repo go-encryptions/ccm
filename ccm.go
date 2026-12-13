@@ -72,9 +72,8 @@ func (c *CCM) Overhead() int { return c.tagSize }
 // for the configured nonce size. L = 15 - N, max = 2^(8L) - 1.
 func (c *CCM) maxPlaintextLen() uint64 {
 	L := uint(15 - c.nonceSize)
-	if L >= 8 {
-		return ^uint64(0)
-	}
+	// For the smallest nonce (7 bytes) L = 8 and the shift is 64: Go defines a
+	// shift by the operand's width as 0, and 0-1 wraps to the maximum uint64.
 	return (uint64(1) << (8 * L)) - 1
 }
 
