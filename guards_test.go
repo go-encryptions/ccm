@@ -77,3 +77,38 @@ func TestInexactOverlapBothSides(t *testing.T) {
 		}
 	}
 }
+
+// TestWipeZeroesItsArgument holds the helper Open's wiping rests on: the
+// scratch buffers cannot be observed from outside, so the helper is.
+func TestWipeZeroesItsArgument(t *testing.T) {
+	b := []byte{1, 2, 3, 4}
+	wipe(b)
+	for i, v := range b {
+		if v != 0 {
+			t.Fatalf("byte %d = %d after wipe", i, v)
+		}
+	}
+}
+
+// TestFailedOpenLeavesDstUntouched: no plaintext reaches dst, not even its spare
+// capacity, before the tag verifies.
+func TestFailedOpenLeavesDstUntouched(t *testing.T) {
+	c := aead(t, 16, 13)
+	nonce := make([]byte, 13)
+	ct := c.Seal(nil, nonce, []byte("sixteen byte msg and more"), []byte("ad"))
+	ct[len(ct)-1] ^= 1
+	dst := make([]byte, 0, 64)
+	full := dst[:cap(dst)]
+	for i := range full {
+		full[i] = 0xAA
+	}
+	out, err := c.Open(dst, nonce, ct, []byte("ad"))
+	if err == nil || out != nil {
+		t.Fatalf("tampered ciphertext opened: %v", err)
+	}
+	for i, v := range full {
+		if v != 0xAA {
+			t.Fatalf("dst[%d] = %#x after a failed Open", i, v)
+		}
+	}
+}

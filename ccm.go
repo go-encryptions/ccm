@@ -19,8 +19,8 @@
 //	plaintext   P  with len(P) ≤ 2^(8L) - 1
 //
 // Typical OpenZFS usage: N=12, M=16 (L=3, so the encoded-length
-// field is 3 bytes — sufficient for any ZFS block, whose size is at
-// most 2^24 bytes less one: the field holds at most 2^24 - 1).
+// field is 3 bytes and holds at most 2^24 - 1 bytes: a block of exactly
+// 16 MiB (2^24) does not fit and Seal panics on it).
 //
 // The package does not import unsafe: the overlap check compares
 // addresses through reflect.

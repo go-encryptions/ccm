@@ -330,7 +330,7 @@ func FuzzSealOpen(f *testing.F) {
 			pt = pt[:4000]
 		}
 		nonce := bytes.Repeat([]byte{flip | 1}, nl)
-		if len(pt) > int(a.(*CCM).maxPlaintextLen()) {
+		if uint64(len(pt)) > a.(*CCM).maxPlaintextLen() {
 			return
 		}
 		ct := a.Seal(nil, nonce, pt, ad)

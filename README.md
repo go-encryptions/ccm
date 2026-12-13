@@ -39,7 +39,7 @@ pt, err := aead.Open(nil, nonce, ct, additionalData) // err != nil ⇒ authentic
 
 - Tag verification is constant-time (`crypto/subtle`); `Open` commits to `dst` only after the tag checks out and wipes its scratch buffer on failure.
 - Correct CBC-MAC + CTR construction with proper AAD length encoding (RFC 3610 §2.2).
-- `Open` wipes its scratch plaintext, recovered tag and keystream block on success as well as on failure.
+- `Open` wipes its scratch plaintext, recovered tag, recomputed tag and counter-0 keystream block on success as well as on failure. Other internal buffers (CTR keystream, CBC-MAC state) are not wiped; the AES key schedule inside `cipher.Block` is never wiped.
 - No weak primitives, no `unsafe` (a test parses the sources and refuses the import), no cgo. Pure Go.
 
 ## Verification
@@ -47,7 +47,7 @@ pt, err := aead.Open(nil, nonce, ct, additionalData) // err != nil ⇒ authentic
 - RFC 3610 section 8: all 24 packet vectors, parsed from the RFC text in `testdata/rfc3610.txt`.
 - NIST SP 800-38C Appendix C: examples 1 to 4 (AES-128), including the 65536-byte associated data of example 4.
 - AES-128, AES-192 and AES-256 across every tag and nonce size against a second CCM built from `crypto/cipher` CBC and CTR (no published AES-192 or AES-256 CCM vector is in these documents).
-- `FuzzSealOpen`: round trip, the stdlib-built reference, and refusal of any altered ciphertext, associated data or nonce; the seed corpus is committed in `testdata/fuzz`, CI fuzzes for 60 s and runs `govulncheck`.
+- `FuzzSealOpen`: round trip, the stdlib-built reference, and refusal of any altered ciphertext, associated data or nonce; for every nonce size from 7 to 13; the seed corpus is committed in `testdata/fuzz`, CI fuzzes for 60 s and runs `govulncheck`.
 - There is no `crypto/*` CCM to measure against; performance is not compared.
 
 ## License
